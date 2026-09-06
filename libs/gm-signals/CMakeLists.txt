@@ -8,6 +8,9 @@ add_library(gm-signals-lib STATIC
   src/excursion.cpp
   src/earnings.cpp
   src/survival.cpp
+  src/matching.cpp
+  src/cluster.cpp
+  src/competing_risks.cpp
 )
 add_library(gm::signals ALIAS gm-signals-lib)
 
