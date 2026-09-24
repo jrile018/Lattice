@@ -32,6 +32,7 @@
 
 #include <gm-core/calendar.hpp>
 #include <gm-core/stage_main.hpp>
+#include <gm-core/instrument.hpp>
 #include <gm-data/membership.hpp>
 #include <gm-data/universe.hpp>
 #include <gm-io/parquet.hpp>
@@ -109,6 +110,14 @@ gm::VoidResult run_gm_universe(const gm::Config& config, const std::filesystem::
     std::vector<std::string> gics_sectors;
     std::vector<std::int64_t> ciks;
     std::vector<std::uint8_t> metadata_available;
+    // ADR-023. A ticker is a display label that issuers change and
+    // exchanges reassign; the CIK behind it is permanent. Emitting the
+    // permanent key alongside the ticker is what lets a consumer join
+    // BK's history to BNY's without also welding two unrelated issuers
+    // together when a symbol is reused.
+    std::vector<std::string> instrument_ids;
+
+    gm::InstrumentRegistry registry;
 
     std::int64_t rows_without_metadata = 0;
     std::set<std::string> tickers_without_metadata;
@@ -120,6 +129,22 @@ gm::VoidResult run_gm_universe(const gm::Config& config, const std::filesystem::
 
             dates.push_back(day.to_iso());
             tickers.push_back(ticker.value());
+
+            // A name with no metadata row gets a namespaced stand-in
+            // rather than a fabricated key, so a consumer can always
+            // tell a real identity from a placeholder. Those names are
+            // disproportionately the old departures - exactly where a
+            // rename would hide - so the count matters and is reported.
+            const std::optional<std::int64_t> row_cik =
+                rec ? std::optional<std::int64_t>(static_cast<std::int64_t>((*rec)->cik.value()))
+                    : std::nullopt;
+            auto instrument = gm::InstrumentId::resolve(row_cik, ticker.value());
+            if (!instrument) return tl::unexpected(instrument.error());
+            instrument_ids.push_back(instrument->value());
+            if (auto r = registry.observe(ticker.value(), row_cik); !r) {
+                return tl::unexpected(r.error());
+            }
+
             if (rec) {
                 security_names.push_back((*rec)->security_name);
                 gics_sectors.push_back((*rec)->gics_sector);
@@ -151,6 +176,8 @@ gm::VoidResult run_gm_universe(const gm::Config& config, const std::filesystem::
     if (auto r = table.add_int64_column("cik", std::move(ciks)); !r) return tl::unexpected(r.error());
     if (auto r = table.add_bool_column("metadata_available", std::move(metadata_available)); !r)
         return tl::unexpected(r.error());
+    if (auto r = table.add_string_column("instrument_id", std::move(instrument_ids)); !r)
+        return tl::unexpected(r.error());
 
     auto write_result = gm::io::write_parquet(table, output_dir / "universe.parquet");
     if (!write_result) return tl::unexpected(write_result.error());
@@ -161,6 +188,34 @@ gm::VoidResult run_gm_universe(const gm::Config& config, const std::filesystem::
     manifest.set_string("start_date", *start_str);
     manifest.set_string("end_date", *end_str);
     manifest.set_string("membership_source", history ? "membership_history" : "current_snapshot");
+    // The two pathologies a ticker-keyed panel suffers, counted rather
+    // than assumed. An alias is one instrument wearing two tickers - a
+    // departure the survivorship correction would otherwise have
+    // counted, and a price history it would have cut in two. A reused
+    // ticker is the opposite and the more dangerous: two issuers sharing
+    // a string, which a naive join welds into one series with a
+    // discontinuity no data screen would flag.
+    const auto aliases = registry.aliases();
+    const auto reused = registry.reused_tickers();
+    manifest.set_int("instruments", static_cast<std::int64_t>(registry.num_instruments()));
+    manifest.set_int("instrument_tickers_observed", static_cast<std::int64_t>(registry.num_tickers()));
+    manifest.set_int("instruments_provisional",
+                      static_cast<std::int64_t>(registry.num_provisional()));
+    manifest.set_int("ticker_aliases", static_cast<std::int64_t>(aliases.size()));
+    manifest.set_int("reused_tickers", static_cast<std::int64_t>(reused.size()));
+    {
+        std::string alias_summary;
+        for (const auto& a : aliases) {
+            if (!alias_summary.empty()) alias_summary += "; ";
+            alias_summary += a.id.value() + "=";
+            for (std::size_t i = 0; i < a.tickers.size(); ++i) {
+                if (i > 0) alias_summary += "/";
+                alias_summary += a.tickers[i];
+            }
+        }
+        manifest.set_string("ticker_alias_detail",
+                             alias_summary.empty() ? std::string{"none"} : alias_summary);
+    }
     manifest.set_int("rows_without_metadata", rows_without_metadata);
     manifest.set_int("tickers_without_metadata",
                       static_cast<std::int64_t>(tickers_without_metadata.size()));

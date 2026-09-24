@@ -5,6 +5,7 @@ add_executable(gm-core-tests
   error_test.cpp
   config_test.cpp
   manifest_test.cpp
+  instrument_test.cpp
 )
 
 target_link_libraries(gm-core-tests

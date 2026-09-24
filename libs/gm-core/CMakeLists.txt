@@ -3,6 +3,7 @@ add_library(gm-core STATIC
   src/calendar.cpp
   src/config.cpp
   src/manifest.cpp
+  src/instrument.cpp
 )
 add_library(gm::core ALIAS gm-core)
 
