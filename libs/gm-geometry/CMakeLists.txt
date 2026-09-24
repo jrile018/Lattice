@@ -10,6 +10,7 @@ add_library(gm-geometry-lib STATIC
   src/correlation.cpp
   src/shrinkage.cpp
   src/rmt.cpp
+  src/rie.cpp
   src/distance.cpp
   src/mds.cpp
   src/procrustes.cpp

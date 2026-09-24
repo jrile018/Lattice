@@ -2,6 +2,7 @@ add_executable(gm-geometry-tests
   correlation_test.cpp
   shrinkage_test.cpp
   rmt_test.cpp
+  rie_test.cpp
   distance_test.cpp
   mds_test.cpp
   procrustes_test.cpp

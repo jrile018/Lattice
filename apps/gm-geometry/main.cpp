@@ -17,6 +17,7 @@
 #include <gm-geometry/distance.hpp>
 #include <gm-geometry/graph.hpp>
 #include <gm-geometry/mds.hpp>
+#include <gm-geometry/rie.hpp>
 #include <gm-geometry/procrustes.hpp>
 #include <gm-geometry/rmt.hpp>
 #include <gm-geometry/shrinkage.hpp>
@@ -186,6 +187,28 @@ gm::VoidResult run_gm_geometry(const gm::Config& config, const std::filesystem::
     // unrelated meanings that happen to share the letter k in the ADR's
     // prose (embedding dimensionality vs. neighbour-graph degree).
     std::int64_t knn_k = config.get_int_or("geometry.knn_k", 8);
+
+    // ADR-009 as amended. "shrink_clip" is the historical path: Ledoit-
+    // Wolf shrinkage followed by Marchenko-Pastur clipping. Those are
+    // two COMPETING estimators of the same corrected spectrum, not two
+    // halves of one pipeline, and composing them optimises neither - the
+    // shrinkage intensity was solved for a sample spectrum that clipping
+    // then replaces, and the bulk edge clipping tests against is no
+    // longer the bulk edge of a sample covariance.
+    //
+    // "rie" is the single rotationally-invariant estimator the
+    // literature converged on instead (rie.hpp). Which one produces
+    // better peer baskets is an empirical question; running the gate
+    // both ways is how it gets answered, so both are selectable and the
+    // manifest records which was used.
+    const std::string correlation_estimator =
+        config.get_string_or("geometry.correlation_estimator", "shrink_clip");
+    if (correlation_estimator != "shrink_clip" && correlation_estimator != "rie") {
+        return tl::unexpected(gm::Error::make(
+            gm::ErrorCode::kInvalidArgument,
+            "geometry.correlation_estimator must be \"shrink_clip\" or \"rie\"",
+            correlation_estimator));
+    }
     if (window_days < 2) {
         return tl::unexpected(
             gm::Error::make(gm::ErrorCode::kInvalidArgument, "geometry.window_days must be >= 2"));
@@ -312,16 +335,22 @@ gm::VoidResult run_gm_geometry(const gm::Config& config, const std::filesystem::
         // dates[i] -> dates[i+1]).
         const std::string& frame_date = panel->dates[static_cast<std::size_t>(frame_end) + 1];
 
-        auto corr = gm::geometry::sample_correlation(window);
-        if (!corr) return tl::unexpected(corr.error());
+        Eigen::MatrixXd cleaned_correlation;
+        if (correlation_estimator == "rie") {
+            auto corr = gm::geometry::sample_correlation(window);
+            if (!corr) return tl::unexpected(corr.error());
+            auto rie = gm::geometry::rie_clean_correlation(*corr, q);
+            if (!rie) return tl::unexpected(rie.error());
+            cleaned_correlation = std::move(rie->cleaned_correlation);
+        } else {
+            auto shrunk = gm::geometry::ledoit_wolf_shrink_correlation(window);
+            if (!shrunk) return tl::unexpected(shrunk.error());
+            auto denoised = gm::geometry::mp_denoise(shrunk->correlation, q);
+            if (!denoised) return tl::unexpected(denoised.error());
+            cleaned_correlation = std::move(denoised->denoised_correlation);
+        }
 
-        auto shrunk = gm::geometry::ledoit_wolf_shrink_correlation(window);
-        if (!shrunk) return tl::unexpected(shrunk.error());
-
-        auto denoised = gm::geometry::mp_denoise(shrunk->correlation, q);
-        if (!denoised) return tl::unexpected(denoised.error());
-
-        auto dist = gm::geometry::mantegna_distance(denoised->denoised_correlation);
+        auto dist = gm::geometry::mantegna_distance(cleaned_correlation);
         if (!dist) return tl::unexpected(dist.error());
 
         // k-NN + MST edges are computed on D(t) itself, not the 3D
@@ -490,6 +519,7 @@ gm::VoidResult run_gm_geometry(const gm::Config& config, const std::filesystem::
     manifest.set_int("embedding_dims", k);
     manifest.set_int("coordinate_columns_written", k > 3 ? k : 3);
     manifest.set_int("knn_k", knn_k);
+    manifest.set_string("correlation_estimator", correlation_estimator);
     manifest.set_double("q_n_over_window", q);
 
     return {};
