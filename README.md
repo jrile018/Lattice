@@ -4,15 +4,31 @@ Geometric market manifold — equity relationship geometry for statistical
 arbitrage. See [ADR.md](ADR.md) for the full design (data sources, math,
 architecture, milestones) and [PRIOR-ART.md](PRIOR-ART.md) for what has
 already been tried in this space, what the evidence supports, and what it
-does not. This file is the quickstart.
+does not. [HYPOTHESES.md](HYPOTHESES.md) logs every claim this instrument
+has been pointed at and where each one stands; [BLOCKED.md](BLOCKED.md)
+records every limit that cannot be closed from inside this repository,
+with the measurement behind it. This file is the quickstart.
 
 The instrument's purpose, stated once so it is not inferred from whichever
 number happens to be in front of you: this is a **research instrument for
 finding candidate dislocations geometrically**, not a trading strategy.
-The measurement that decides whether it works is ADR-013's reversion base
-rate conditioned on depth and on news — not a backtest Sharpe ratio, which
-comes from a crude execution model over a small number of positions and is
-reported as a supporting check with its sample size attached.
+The measurement that decides whether it works is ADR-013's gate — and the
+gate is a *difference against matched controls*, not a base rate and not a
+backtest Sharpe. That distinction was learned the hard way here: the
+reversion base rate conditioned on depth and on news is large, sharp and
+monotonic, and turns out to be regression to the mean, which comparable
+unflagged names exhibit just as much. A base rate cannot tell the two
+apart. The Sharpe ratio is reported only as a supporting check, from a
+crude execution model over a small number of positions, with its sample
+size attached.
+
+> **The ADR-013 gate has been run against a matched control and is not passed.**
+> Flagged excursions do not revert more than comparable unflagged names on the same day:
+> zero of five horizons show a significant positive difference, at any of four calipers,
+> over matched samples of 435 to 5,137 pairs. The reversion base rates are real and are
+> not evidence of anything, because matched controls do the same thing. This repository
+> claims no predictive value. See the ADR-013 amendment, [HYPOTHESES.md](HYPOTHESES.md)
+> for what is open, and [BLOCKED.md](BLOCKED.md) for what cannot be closed here.
 
 ## Prerequisites
 
@@ -87,7 +103,7 @@ wrong: the error arrives 27 minutes in, after everything else has built.
 reports *"unable to find a build program corresponding to Ninja"*, pass
 `-DCMAKE_MAKE_PROGRAM=<path to ninja.exe>`.
 
-Both platforms are verified green at **379 tests**: `linux-gcc-release`,
+Both platforms are verified green at **422 tests**: `linux-gcc-release`,
 `linux-gcc-asan`, and `windows-msvc-release`, and CI runs all three on
 every push (`.github/workflows/ci.yml`) with a benchmark regression gate.
 
@@ -242,7 +258,7 @@ ADR-013's reversion gate passes is a question about findings, not about
 code, and answering it here by implication would be exactly the kind of
 quiet overclaim the rest of this repo is written to avoid.
 
-**Test suite: 379 tests, green in `linux-gcc-release`, `linux-gcc-asan`
+**Test suite: 422 tests, green in `linux-gcc-release`, `linux-gcc-asan`
 and `windows-msvc-release`.** Every milestone below closes only on that
 set (ADR.md §13).
 
