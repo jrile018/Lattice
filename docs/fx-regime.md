@@ -1,14 +1,14 @@
 # FX relationship change
 
-Use `gm-fx-regime` to see when a fixed set of currency pairs stops moving together in the usual way. It uses Lattice's existing sample correlation and Mantegna distance functions on synchronized log returns. The diagnostic works directly with pair distances, independent of the displayed embedding's orientation or dimension.
+Use [`gm-market-regime`](market-regime.md) to see when a fixed set of currency pairs stops moving together in the usual way. It uses Lattice's existing sample correlation and Mantegna distance functions on synchronized log returns. The diagnostic works directly with pair distances, independent of the displayed embedding's orientation or dimension.
 
 ## Run
 
 After configuring Lattice with its normal preset, build the command and point it at a synchronized daily panel.
 
 ```sh
-cmake --build --preset linux-gcc-release --target gm-fx-regime
-build/linux-gcc-release/bin/gm-fx-regime ecb-usd-crosses.csv --window 40 > fx-regime.csv
+cmake --build --preset linux-gcc-release --target gm-market-regime
+build/linux-gcc-release/bin/gm-market-regime ecb-usd-crosses.csv --values price --window 40 > fx-regime.csv
 ```
 
 The input has a `date` column followed by one column per consistently oriented pair, for example `date,USDEUR,USDGBP,USDJPY,USDCHF,USDCAD,USDAUD`. Prices must be finite and positive. Dates must be strictly increasing. The research input should be reconciled to the source calendar before export. A window counts source observations, including returns across weekends or holidays. Missing scheduled sessions and substitutions belong in the source audit. Keep the panel, quote directions, market calendar, source version and checksums with the output.

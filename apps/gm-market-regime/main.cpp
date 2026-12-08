@@ -6,6 +6,7 @@
 
 #include <charconv>
 #include <cmath>
+#include <cstdint>
 #include <iomanip>
 #include <iostream>
 #include <limits>
@@ -14,13 +15,27 @@
 
 namespace {
 
-gm::VoidResult write_regimes(const gm::io::CsvTable& table, const std::size_t window) {
+[[nodiscard]] std::optional<std::int64_t> observation_key(const std::string& text, const bool intraday) {
+    if (!intraday) {
+        const auto date = gm::Date::parse_iso(text);
+        if (!date) return std::nullopt;
+        return static_cast<std::int64_t>(date->sys_days().time_since_epoch().count());
+    }
+    std::int64_t ms = 0;
+    const auto end = text.data() + text.size();
+    const auto parsed = std::from_chars(text.data(), end, ms);
+    if (parsed.ec != std::errc{} || parsed.ptr != end || ms < 0) return std::nullopt;
+    return ms;
+}
+
+gm::VoidResult write_regimes(const gm::io::CsvTable& table, const std::size_t window, const bool log_changes) {
     auto invalid = [](std::string message, std::string context = {}) {
         return tl::unexpected(gm::Error::make(gm::ErrorCode::kValidationFailure, std::move(message), std::move(context)));
     };
-    if (table.header.size() < 3 || table.header.front() != "date") {
-        return invalid("expected a date column followed by at least two assets");
+    if (table.header.size() < 3 || (table.header.front() != "date" && table.header.front() != "decision_ms")) {
+        return invalid("expected date or decision_ms followed by at least two series");
     }
+    const bool intraday = table.header.front() == "decision_ms";
     std::set<std::string> symbols;
     for (std::size_t i = 1; i < table.header.size(); ++i) {
         const auto& symbol = table.header[i];
@@ -30,35 +45,36 @@ gm::VoidResult write_regimes(const gm::io::CsvTable& table, const std::size_t wi
         }
     }
     if (table.rows.empty() || window > (table.rows.size() - 1) / 2) {
-        return invalid("panel must have at least 2 * window + 1 price rows");
+        return invalid("panel must have at least 2 * window + 1 observed rows");
     }
     const auto assets = static_cast<Eigen::Index>(table.header.size() - 1);
     const auto width = static_cast<Eigen::Index>(window);
-    Eigen::MatrixXd log_prices(static_cast<Eigen::Index>(table.rows.size()), assets);
-    std::optional<gm::Date> previous_date;
+    Eigen::MatrixXd levels(static_cast<Eigen::Index>(table.rows.size()), assets);
+    std::optional<std::int64_t> previous_key;
     for (std::size_t i = 0; i < table.rows.size(); ++i) {
         const auto& row = table.rows[i];
-        const auto date = gm::Date::parse_iso(row.front());
-        if (!date || (previous_date && *date <= *previous_date)) {
-            return invalid("dates must be valid ISO dates in strictly increasing order", row.front());
+        const auto key = observation_key(row.front(), intraday);
+        if (!key || (previous_key && *key <= *previous_key)) {
+            return invalid("observation keys must be valid and in strictly increasing order", row.front());
         }
-        previous_date = date;
+        previous_key = key;
         for (Eigen::Index j = 0; j < assets; ++j) {
             const auto column = static_cast<std::size_t>(j) + 1;
             const auto& field = row[column];
-            double price = 0.0;
+            double value = 0.0;
             const auto end = field.data() + field.size();
-            const auto parsed = std::from_chars(field.data(), end, price);
-            if (parsed.ec != std::errc{} || parsed.ptr != end || !std::isfinite(price) || price <= 0.0) {
-                return invalid("expected finite positive prices in a synchronized panel",
+            const auto parsed = std::from_chars(field.data(), end, value);
+            if (parsed.ec != std::errc{} || parsed.ptr != end || !std::isfinite(value) ||
+                (log_changes && value <= 0.0)) {
+                return invalid(log_changes ? "expected finite positive prices" : "expected finite signed levels",
                                row.front() + " " + table.header[column]);
             }
-            log_prices(static_cast<Eigen::Index>(i), j) = std::log(price);
+            levels(static_cast<Eigen::Index>(i), j) = log_changes ? std::log(value) : value;
         }
     }
 
-    const Eigen::Index returns_count = log_prices.rows() - 1;
-    const Eigen::MatrixXd returns = log_prices.bottomRows(returns_count) - log_prices.topRows(returns_count);
+    const Eigen::Index returns_count = levels.rows() - 1;
+    const Eigen::MatrixXd returns = levels.bottomRows(returns_count) - levels.topRows(returns_count);
     // Buffer results until all windows pass validation so a failed run cannot emit a partial panel.
     std::vector<gm::geometry::RelationshipChange> results;
     for (Eigen::Index end = 2 * width; end <= returns_count; ++end) {
@@ -72,7 +88,8 @@ gm::VoidResult write_regimes(const gm::io::CsvTable& table, const std::size_t wi
 
     std::cout.imbue(std::locale::classic());
     std::cout << std::setprecision(std::numeric_limits<double>::max_digits10);
-    std::cout << "date,window_rows,mean_distance,mean_distance_change,distance_rms_change,largest_pair,largest_pair_change\n";
+    std::cout << table.header.front()
+              << ",window_rows,mean_distance,mean_distance_change,distance_rms_change,largest_pair,largest_pair_change\n";
     for (std::size_t i = 0; i < results.size(); ++i) {
         const auto& drift = results[i];
         std::cout << table.rows[2 * window + i].front() << ',' << window << ',' << drift.mean_distance << ','
@@ -80,6 +97,7 @@ gm::VoidResult write_regimes(const gm::io::CsvTable& table, const std::size_t wi
                   << table.header[static_cast<std::size_t>(drift.largest_i) + 1] << '|'
                   << table.header[static_cast<std::size_t>(drift.largest_j) + 1] << ',' << drift.largest_pair_change << '\n';
     }
+    std::cout.flush();
     if (!std::cout) return tl::unexpected(gm::Error::make(gm::ErrorCode::kIoFailure, "failed writing regime CSV"));
     return {};
 }
@@ -87,11 +105,14 @@ gm::VoidResult write_regimes(const gm::io::CsvTable& table, const std::size_t wi
 } // namespace
 
 int main(int argc, char** argv) {
-    CLI::App app{"Measure changes in FX relationships across adjacent observed return windows"};
+    CLI::App app{"Measure changes in market relationships across adjacent observation windows"};
     std::string input;
+    std::string values = "price";
     std::size_t window = 40;
-    app.add_option("panel", input, "Sorted CSV with date followed by synchronized prices")->required();
-    app.add_option("--window", window, "Returns in each of the two adjacent windows")->check(CLI::Number);
+    app.add_option("panel", input, "Sorted CSV with date or UTC decision_ms followed by synchronized series")->required();
+    app.add_option("--window", window, "Changes in each of the two adjacent windows")->check(CLI::Number);
+    app.add_option("--values", values, "price for log changes or signed for ordinary differences")
+        ->check(CLI::IsMember({"price", "signed"}));
     CLI11_PARSE(app, argc, argv);
     if (window < 2) {
         std::cerr << "window must be at least 2\n";
@@ -102,7 +123,7 @@ int main(int argc, char** argv) {
         std::cerr << table.error().to_string() << '\n';
         return 1;
     }
-    const auto result = write_regimes(*table, window);
+    const auto result = write_regimes(*table, window, values == "price");
     if (!result) {
         std::cerr << result.error().to_string() << '\n';
         return 1;

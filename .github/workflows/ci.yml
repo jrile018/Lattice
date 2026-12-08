@@ -35,6 +35,17 @@ env:
   VCPKG_BINARY_SOURCES: "clear;files,${{ github.workspace }}/.vcpkg-cache,readwrite"
 
 jobs:
+  market-panel:
+    name: market panel receipt checks
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s tests -p test_assemble_market_panel.py
+
   build:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
