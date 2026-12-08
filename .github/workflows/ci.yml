@@ -100,7 +100,7 @@ jobs:
           # Thrift (for Arrow's Parquet support) and glfw3's X11 backend
           # need these at build time; see README's "Linux note on build
           # tooling".
-          sudo apt-get install -y ninja-build autoconf automake libtool bison flex \
+          sudo apt-get install -y ninja-build autoconf autoconf-archive automake libtool bison flex \
             pkg-config libxinerama-dev libxcursor-dev xorg-dev libglu1-mesa-dev
 
       - name: Bootstrap vcpkg
@@ -175,7 +175,7 @@ jobs:
       - name: Linux build tooling
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build autoconf automake libtool bison flex \
+          sudo apt-get install -y ninja-build autoconf autoconf-archive automake libtool bison flex \
             pkg-config libxinerama-dev libxcursor-dev xorg-dev libglu1-mesa-dev
 
       - name: Bootstrap vcpkg
