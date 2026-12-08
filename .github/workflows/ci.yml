@@ -148,8 +148,16 @@ jobs:
   benchmarks:
     name: benchmark regression gate
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Test benchmark comparison
+        run: python3 -m unittest discover -s tests -p test_check_benchmarks.py
 
       - name: Read the pinned vcpkg baseline
         id: baseline
@@ -186,13 +194,49 @@ jobs:
           cmake --preset linux-gcc-release
           cmake --build --preset linux-gcc-release --target gm-benchmarks
 
-      - name: Run the benchmarks against the committed baseline
-        # ADR-020 layer 4: a regression beyond the threshold fails the
-        # milestone. tools/check_benchmarks.py holds the comparison and
-        # the threshold; a shared CI runner is noisy, so the threshold is
-        # deliberately looser than the 10% the ADR names for a quiet
-        # machine - see that script's header.
+      - name: Build the benchmark from the base revision
+        env:
+          EVENT_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
+          base_sha="$EVENT_BASE_SHA"
+          if [[ -z "$base_sha" || "$base_sha" == 0000000000000000000000000000000000000000 ]]; then
+            base_sha=$(git rev-parse HEAD^1)
+          fi
+          if ! git cat-file -e "$base_sha^{commit}"; then
+            git fetch --no-tags --depth=1 origin "$base_sha"
+          fi
+          base_dir="$RUNNER_TEMP/lattice-benchmark-base"
+          git worktree add --detach "$base_dir" "$base_sha"
+          printf 'Candidate %s, base %s\n' "$(git rev-parse HEAD)" "$base_sha"
+
+          # Share installed packages only for byte-identical manifests. If a
+          # change updates dependencies, resolve the base against its own pin.
+          base_options=()
+          if cmp -s vcpkg.json "$base_dir/vcpkg.json"; then
+            ln -s "$GITHUB_WORKSPACE/tools/vcpkg" "$base_dir/tools/vcpkg"
+            base_options+=(
+              -DVCPKG_MANIFEST_INSTALL=OFF
+              "-DVCPKG_INSTALLED_DIR=$GITHUB_WORKSPACE/build/linux-gcc-release/vcpkg_installed"
+            )
+          else
+            base_pin=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["builtin-baseline"])' "$base_dir/vcpkg.json")
+            git clone https://github.com/microsoft/vcpkg.git "$base_dir/tools/vcpkg"
+            git -C "$base_dir/tools/vcpkg" checkout "$base_pin"
+            "$base_dir/tools/vcpkg/bootstrap-vcpkg.sh" -disableMetrics
+          fi
+          cd "$base_dir"
+          cmake --preset linux-gcc-release "${base_options[@]}"
+          cmake --build --preset linux-gcc-release --target gm-benchmarks
+
+      - name: Compare benchmark medians on the same runner
+        # ADR-020 layer 4: the comparison against the base revision enforces
+        # the 20% threshold. Historical results remain visible for reference.
+        run: |
+          "$RUNNER_TEMP/lattice-benchmark-base/build/linux-gcc-release/bin/gm-benchmarks" \
+            --benchmark_repetitions=5 --benchmark_out_format=json --benchmark_out=bench-base.json
           ./build/linux-gcc-release/bin/gm-benchmarks \
-            --benchmark_format=json --benchmark_out=bench.json
-          python3 tools/check_benchmarks.py bench.json tests/benchmarks/baseline.json
+            --benchmark_repetitions=5 --benchmark_out_format=json --benchmark_out=bench.json
+          if ! python3 tools/check_benchmarks.py bench.json tests/benchmarks/baseline.json; then
+            echo '::notice::The current run differs from the historical machine baseline.'
+          fi
+          python3 tools/check_benchmarks.py bench.json bench-base.json

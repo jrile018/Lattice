@@ -109,7 +109,9 @@ reports *"unable to find a build program corresponding to Ninja"*, pass
 
 Both platforms are verified green at **422 tests**: `linux-gcc-release`,
 `linux-gcc-asan`, and `windows-msvc-release`, and CI runs all three on
-every push (`.github/workflows/ci.yml`) with a benchmark regression gate.
+every push (`.github/workflows/ci.yml`). The benchmark gate compares five-run
+medians for the candidate and its base on the same runner. The historical
+benchmark numbers are printed for reference.
 
 ## Repository layout
 
@@ -285,7 +287,7 @@ invocation, so it could never have reported it.
 | M5 — Backtest | Walk-forward engine, cost model, Deflated Sharpe, `gm-sweep` sharding |
 | M6 — Depth | FastMCD, tear veto, remaining viewer tabs, SEC company profiles, ETF co-membership |
 | M7 — Valuation | SEC XBRL tag chains measured against real filings, `fundamentals.parquet`, `valuation.parquet`, View D |
-| Since M7 (Sept 2026) | Valuation gate wired into the backtest and measured three ways; View C's boundary on `(z, ż)`; beta and idiosyncratic volatility, real; ADR-015's retroactive-change screen; point-in-time membership including departed names (ADR-016); the reversion study measured **within a horizon**, with censoring handled (ADR-013); CI, benchmarks with a machine-independent gate, and byte-identical determinism goldens (ADR-020) |
+| Since M7 (Sept 2026) | Valuation gate wired into the backtest and measured three ways; View C's boundary on `(z, ż)`; beta and idiosyncratic volatility, real; ADR-015's retroactive-change screen; point-in-time membership including departed names (ADR-016); the reversion study measured **within a horizon**, with censoring handled (ADR-013); CI, a benchmark gate with a same-runner baseline, and byte-identical determinism goldens (ADR-020) |
 
 ### The two views, on screen
 
