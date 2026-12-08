@@ -30,6 +30,10 @@ size attached.
 > claims no predictive value. See the ADR-013 amendment, [HYPOTHESES.md](HYPOTHESES.md)
 > for what is open, and [BLOCKED.md](BLOCKED.md) for what cannot be closed here.
 
+## Forex relationship change
+
+[`gm-fx-regime`](docs/fx-regime.md) applies Lattice's correlation-distance geometry to synchronized daily FX rates. It reports the size and direction of relationship changes and names the currency pair that moved most.
+
 ## Prerequisites
 
 | | Windows | Linux |

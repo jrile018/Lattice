@@ -4,6 +4,7 @@ add_executable(gm-geometry-tests
   rmt_test.cpp
   rie_test.cpp
   distance_test.cpp
+  relationship_change_test.cpp
   mds_test.cpp
   procrustes_test.cpp
   graph_test.cpp
