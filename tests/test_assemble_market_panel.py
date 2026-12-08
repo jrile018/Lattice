@@ -1,17 +1,22 @@
+from contextlib import redirect_stderr
 import csv
+from io import StringIO
 import json
 from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
+
+from tools.assemble_market_panel import main
 
 
 CLI = Path(__file__).resolve().parents[1] / "tools" / "assemble_market_panel.py"
 
 
 class MarketPanelTests(unittest.TestCase):
-    def assemble(self, folder, rows):
+    def arguments(self, folder, rows):
         roster = folder / "roster.csv"
         roster.write_text("decision_ms\n1000\n2000\n", encoding="utf-8")
         spec = folder / "spec.json"
@@ -28,8 +33,11 @@ class MarketPanelTests(unittest.TestCase):
             writer = csv.writer(handle)
             writer.writerow(("decision_ms", "series_id", "source_ms", "received_ms", "source_ref", "value"))
             writer.writerows((*row[:4], "fixture:receipt", *row[4:]) if len(row) == 5 else row for row in rows)
-        return subprocess.run([sys.executable, str(CLI), str(spec), str(roster), str(observations),
-                               str(folder / "output")], capture_output=True, text=True, check=False)
+        return [str(spec), str(roster), str(observations), str(folder / "output")]
+
+    def assemble(self, folder, rows):
+        return subprocess.run([sys.executable, str(CLI), *self.arguments(folder, rows)],
+                              capture_output=True, text=True, check=False)
 
     def test_assembles_by_frozen_clock_and_series_order(self):
         with TemporaryDirectory() as temp:
@@ -61,3 +69,22 @@ class MarketPanelTests(unittest.TestCase):
                 self.assertEqual(process.returncode, 2)
                 self.assertIn(message, process.stderr)
                 self.assertFalse((folder / "output").exists())
+
+    def test_failed_manifest_write_releases_output_for_retry(self):
+        rows = [(1000, "a", 900, 950, 1), (1000, "b", 900, 950, 2),
+                (2000, "a", 1900, 1950, 3), (2000, "b", 1900, 1950, 4)]
+        with TemporaryDirectory() as temp:
+            folder = Path(temp)
+            argv = [str(CLI), *self.arguments(folder, rows)]
+            with patch.object(sys, "argv", argv), redirect_stderr(StringIO()):
+                with patch.object(Path, "write_text", side_effect=OSError("manifest write failed")):
+                    with self.assertRaises(SystemExit) as failure:
+                        main()
+                self.assertEqual(failure.exception.code, 2)
+                self.assertFalse((folder / "output").exists())
+                main()
+                success_manifest = (folder / "output/manifest.json").read_bytes()
+                with self.assertRaises(SystemExit) as existing:
+                    main()
+                self.assertEqual(existing.exception.code, 2)
+            self.assertEqual((folder / "output/manifest.json").read_bytes(), success_manifest)

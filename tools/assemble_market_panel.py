@@ -101,6 +101,21 @@ def assemble(spec_bytes, roster_bytes, receipts_bytes):
     return panel, manifest
 
 
+def publish_panel(output, panel, manifest):
+    panel_path = output / "panel.csv"
+    manifest_path = output / "manifest.json"
+    manifest_text = json.dumps(manifest, indent=2) + "\n"
+    output.mkdir()
+    try:
+        panel_path.write_bytes(panel)
+        manifest_path.write_text(manifest_text, encoding="utf-8")
+    except (OSError, KeyboardInterrupt):
+        manifest_path.unlink(missing_ok=True)
+        panel_path.unlink(missing_ok=True)
+        output.rmdir()
+        raise
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("spec", type=Path)
@@ -110,9 +125,7 @@ def main():
     args = parser.parse_args()
     try:
         panel, manifest = assemble(args.spec.read_bytes(), args.roster.read_bytes(), args.receipts.read_bytes())
-        args.output.mkdir()
-        (args.output / "panel.csv").write_bytes(panel)
-        (args.output / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+        publish_panel(args.output, panel, manifest)
     except (OSError, ValueError, csv.Error) as exc:
         parser.error(str(exc))
 
