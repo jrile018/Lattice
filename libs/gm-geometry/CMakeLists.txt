@@ -12,6 +12,7 @@ add_library(gm-geometry-lib STATIC
   src/rmt.cpp
   src/rie.cpp
   src/distance.cpp
+  src/relationship_change.cpp
   src/mds.cpp
   src/procrustes.cpp
   src/graph.cpp

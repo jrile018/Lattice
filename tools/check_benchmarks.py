@@ -5,17 +5,15 @@
 
 WHY THIS COMPARES SHAPES, NOT NANOSECONDS
 -----------------------------------------
-The committed baseline was recorded on one machine. CI runs on a shared
-runner several times slower, and a laptop on battery is slower again. An
-absolute-time gate would therefore fail on every machine except the one
-that produced the baseline, and a gate that always fails gets switched
-off - which is worse than having none.
+CI builds the base and candidate with the same compiler on one runner.
+Each reported time is the median of the recorded repetitions. Keep the
+committed historical baseline available for reference across releases.
+Different CPUs can change the relative performance of individual operations.
 
 So the gate compares each benchmark against the run's own geometric mean.
 That is the SHAPE of the run: how much of the frame loop each piece
-accounts for, relative to the rest. Machine speed divides out of it
-entirely, and what survives is exactly what a code regression looks like -
-one component growing relative to its neighbours.
+accounts for, relative to the rest. A common machine-speed factor divides
+out, leaving changes in each component relative to its neighbours.
 
 WHAT THIS DELIBERATELY CANNOT SEE, stated plainly: a change that slows
 EVERYTHING by the same factor - a compiler flag, a switch to a debug
@@ -33,20 +31,19 @@ import argparse
 import json
 import math
 import sys
+from statistics import median
 
 
 def load(path):
     with open(path) as f:
         doc = json.load(f)
-    out = {}
+    samples = {}
     for entry in doc.get('benchmarks', []):
-        # Skip google-benchmark's aggregate rows (mean/median/stddev):
-        # comparing an aggregate against a raw run compares two different
-        # quantities.
+        # Google Benchmark also reports derived rows after the raw repetitions.
         if entry.get('run_type') == 'aggregate':
             continue
-        out[entry['name']] = float(entry['real_time'])
-    return out
+        samples.setdefault(entry['name'], []).append(float(entry['real_time']))
+    return {name: median(times) for name, times in samples.items()}
 
 
 def geometric_mean(values):
